@@ -39,5 +39,5 @@ function toUrl(val) {
     }
   }
 
-  return "https://www.google.com/search?q=" + encodeURIComponent(val);
+  return "https://duckduckgo.com/?q=" + encodeURIComponent(val);
 }
