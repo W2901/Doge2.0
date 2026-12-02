@@ -24,6 +24,11 @@ if (leaveConf === "enabled") {
 searchBar.value = Ultraviolet.codec.xor.decode(localStorage.getItem('encodedUrl'));
 lucide.createIcons();
 
+searchBar.value = Ultraviolet.codec.xor.decode(localStorage.getItem('encodedUrl'));
+lucide.createIcons();
+
+const themeStyles = {
+
 const themeStyles = {
   deepsea: { background: "rgb(6, 22, 35)" },
   equinox: { backgroundImage: "url('/assets/img/topographic_splash.webp')" },
