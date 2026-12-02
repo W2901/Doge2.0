@@ -24,10 +24,13 @@ if (leaveConf === "enabled") {
 searchBar.value = Ultraviolet.codec.xor.decode(localStorage.getItem('encodedUrl'));
 lucide.createIcons();
 
-searchBar.value = Ultraviolet.codec.xor.decode(localStorage.getItem('encodedUrl'));
-lucide.createIcons();
-
-const themeStyles = {
+const connection = new BareMux.BareMuxConnection("/baremux/worker.js");
+(async () => {
+  await connection.setTransport("/epoxy/index.mjs", [{ wisp: "wss://anura.pro/" }]);
+  if (frame && frame.src && frame.src !== "about:blank") {
+    frame.contentWindow.location.reload();
+  }
+})();
 
 const themeStyles = {
   deepsea: { background: "rgb(6, 22, 35)" },
