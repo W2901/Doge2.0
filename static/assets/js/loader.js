@@ -1,5 +1,4 @@
-let devToolsLoaded;
-let scope;
+let scope = '/assignments/'; // keep in sync with your service worker scope / __uv$config.prefix
 const searchBar = document.querySelector(".input");
 const urlBar = document.querySelector('#urlBar');
 const sideBar = document.getElementById("sidebar");
@@ -21,14 +20,26 @@ if (leaveConf === "enabled") {
     }, 500);
 }
 
-searchBar.value = Ultraviolet.codec.xor.decode(localStorage.getItem('encodedUrl'));
-lucide.createIcons();
+// Don't crash if nothing is saved yet
+try {
+    const savedUrl = localStorage.getItem('encodedUrl');
+    searchBar.value = savedUrl ? Ultraviolet.codec.xor.decode(savedUrl) : '';
+} catch (err) {
+    console.error('Could not restore saved URL:', err);
+    searchBar.value = '';
+}
+
+if (window.lucide) lucide.createIcons();
 
 const connection = new BareMux.BareMuxConnection("/baremux/worker.js");
 (async () => {
-  await connection.setTransport("/epoxy/index.mjs", [{ wisp: "wss://anura.pro/" }]);
-  if (frame && frame.src && frame.src !== "about:blank") {
-    frame.contentWindow.location.reload();
+  try {
+    await connection.setTransport("/epoxy/index.mjs", [{ wisp: "wss://anura.pro/" }]);
+    if (frame && frame.src && frame.src !== "about:blank") {
+      frame.contentWindow.location.reload();
+    }
+  } catch (err) {
+    console.error('Failed to set transport:', err);
   }
 })();
 
@@ -64,39 +75,37 @@ document.getElementById('more').addEventListener('click', function() {
 	}
 });
 
-function fetchDomains() {
-	return fetch('/data/b-list.json').then(response => response.json()).then(data => data.domains).catch(error => {
-		console.error('Error fetching domains:', error);
-		return [];
-	});
+// Turns typed input into a full URL, or a search URL if it isn't one
+function toUrl(val) {
+	val = val.trim();
+	if (/^https?:\/\//i.test(val)) return val;
+	if (!/\s/.test(val) && val.includes('.')) {
+		try {
+			return new URL('https://' + val).href;
+		} catch (e) {
+			// not a valid URL, fall through to search
+		}
+	}
+	return 'https://duckduckgo.com/?q=' + encodeURIComponent(val);
 }
 
-function createDomainRegex(domains) {
-	const escapedDomains = domains.map(domain => domain.replace(/\./g, '\\.'));
-	return new RegExp(escapedDomains.join('|') + '(?=[/\\s]|$)', 'i');
+function navigate(raw) {
+	var inputUrl = (raw || '').trim();
+	if (!inputUrl) return;
+	frame.src = scope + Ultraviolet.codec.xor.encode(toUrl(inputUrl));
 }
 
 searchBar.addEventListener("keydown", function(event) {
 	if (event.key === 'Enter') {
-		var inputUrl = searchBar.value.trim();
 		searchBar.blur();
-		fetchDomains().then(domains => {
-			scope = '/assignments/';
-			if (/^(https?|ftp):\/\/[^\s/$.?#].[^\s]*$/.test(inputUrl)) {
-				document.getElementById('siteurl').src = scope + Ultraviolet.codec.xor.encode(inputUrl);
-			} else {
-				document.getElementById('siteurl').src = scope + Ultraviolet.codec.xor.encode(inputUrl.includes('.') ? 'https://' + inputUrl : 'https://duckduckgo.com/?q=' + encodeURIComponent(inputUrl));
-			}
-		});
+		navigate(searchBar.value);
 	}
 });
 
-setTimeout(function() {
-	var searchBarValue = document.getElementById('searchBar').value;
+setInterval(function() {
+	var searchBarValue = searchBar.value.trim();
 	if (searchBarValue.startsWith('https://')) {
 		localStorage.setItem('encodedUrl', Ultraviolet.codec.xor.encode(searchBarValue));
-	} else {
-		// Blank URL, not saving
 	}
 }, 60000);
 
@@ -107,9 +116,13 @@ function forward() {
 function back() {
 	frame.contentWindow.history.go(-1);
 	setTimeout(() => {
-		const currentSrc = frame.contentWindow.location.pathname;
-		if (currentSrc === '/loading.html') {
-			forward();
+		try {
+			const currentSrc = frame.contentWindow.location.pathname;
+			if (currentSrc === '/loading.html') {
+				forward();
+			}
+		} catch (e) {
+			// frame is on a page we can't read; ignore
 		}
 	}, 500);
 }
@@ -119,33 +132,36 @@ function reload() {
 }
 
 function devTools() {
-  var siteIframe = document.getElementById('siteurl');
-  if (siteIframe) {
-    var innerDoc = siteIframe.contentDocument || siteIframe.contentWindow.document;
-    var eruda = innerDoc.getElementById('eruda');
-    if (!devToolsLoaded) {
-      if (!eruda) {
-        var erudaScript = document.createElement('script');
-        erudaScript.src = "//cdn.jsdelivr.net/npm/eruda";
-        erudaScript.onload = function() {
-          var initScript = document.createElement('script');
-          initScript.innerHTML = "eruda.init();eruda.show();";
-          innerDoc.head.appendChild(initScript);
-        };
-        innerDoc.head.appendChild(erudaScript);
-      }
+  var win = frame.contentWindow;
+  var innerDoc = frame.contentDocument || win.document;
+  if (!win || !innerDoc) return;
+
+  // Eruda already loaded in this page: toggle it
+  if (win.eruda) {
+    if (win.eruda._isInit) {
+      win.eruda.destroy();
+    } else {
+      win.eruda.init();
+      win.eruda.show();
     }
-    else {
-      if (eruda) {
-        eruda.remove();
-      }
-    }
-    devToolsLoaded = !devToolsLoaded;
+    return;
   }
+
+  var erudaScript = innerDoc.createElement('script');
+  erudaScript.src = "https://cdn.jsdelivr.net/npm/eruda";
+  erudaScript.onload = function() {
+    win.eruda.init();
+    win.eruda.show();
+  };
+  innerDoc.head.appendChild(erudaScript);
 }
 
 function openWindow() {
   var win = window.open();
+  if (!win) {
+    alert('Pop-up was blocked. Allow pop-ups for this site and try again.');
+    return;
+  }
   win.document.body.style.margin = "0";
   win.document.body.style.height = "100vh";
   var iframe = win.document.createElement("iframe");
@@ -153,14 +169,19 @@ function openWindow() {
   iframe.style.width = "100%";
   iframe.style.height = "100%";
   iframe.style.margin = "0";
-  iframe.src = 'https://' + window.location.hostname + scope + Ultraviolet.codec.xor.encode(document.getElementById('searchBar').value);
+  iframe.src = location.origin + scope + Ultraviolet.codec.xor.encode(toUrl(searchBar.value || ''));
   win.document.body.appendChild(iframe);
 }
 
 function exit() {
-  location.href = '/'
+  window.onbeforeunload = null; // don't prompt on our own exit button
+  location.href = '/';
 }
 
 function hideBar() {
-  var elements = ["menu", "sideBar", "urlBar"];
-  elements.
+  var elements = ["menu", "sidebar", "urlBar"];
+  elements.forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.style.display = "none";
+  });
+}
