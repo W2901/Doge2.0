@@ -4,7 +4,6 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Handle WebSocket connections to /wisp/
     if (url.pathname.startsWith("/wisp/") && request.headers.get("Upgrade") === "websocket") {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -15,21 +14,34 @@ export default {
       return new Response(null, { status: 101, webSocket: client });
     }
 
-    // Serve all other files from the ./static directory
     return env.ASSETS.fetch(request);
   }
 };
 
+function sendContinue(ws, streamId, bufferRemaining = 127) {
+  if (ws.readyState !== 1) return;
+  const packet = new Uint8Array(9);
+  const view = new DataView(packet.buffer);
+  packet[0] = 0x03; // CONTINUE
+  view.setUint32(1, streamId, true);
+  view.setUint32(5, bufferRemaining, true);
+  ws.send(packet);
+}
+
+function sendClose(ws, streamId, reason) {
+  if (ws.readyState !== 1) return;
+  const packet = new Uint8Array(6);
+  packet[0] = 0x04; // CLOSE
+  new DataView(packet.buffer).setUint32(1, streamId, true);
+  packet[5] = reason;
+  ws.send(packet);
+}
+
 function handleWispSession(ws) {
   const streams = new Map();
 
-  // Send initial Wisp v1 CONTINUE packet (type 0x03, streamId 0, buffer remaining = 127)
-  const initPacket = new Uint8Array(9);
-  const initView = new DataView(initPacket.buffer);
-  initPacket[0] = 0x03;
-  initView.setUint32(1, 0, true);
-  initView.setUint32(5, 127, true);
-  ws.send(initPacket);
+  // Initial session-level CONTINUE
+  sendContinue(ws, 0, 127);
 
   ws.addEventListener("message", async (event) => {
     const data = new Uint8Array(event.data);
@@ -40,10 +52,10 @@ function handleWispSession(ws) {
     const streamId = view.getUint32(1, true);
     const payload = data.subarray(5);
 
-    // 0x01: CONNECT (open a new TCP stream)
+    // 0x01: CONNECT
     if (packetType === 0x01 && payload.byteLength >= 3) {
       const payloadView = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-      const streamType = payload[0]; // 0x01 = TCP
+      const streamType = payload[0];
       const port = payloadView.getUint16(1, true);
       const hostname = new TextDecoder().decode(payload.subarray(3));
 
@@ -55,9 +67,9 @@ function handleWispSession(ws) {
       try {
         const socket = connect({ hostname, port });
         const writer = socket.writable.getWriter();
-        streams.set(streamId, { socket, writer });
+        streams.set(streamId, { socket, writer, unacked: 0 });
+        sendContinue(ws, streamId, 127);
 
-        // Pipe incoming TCP data back to the Wisp WebSocket client
         (async () => {
           const reader = socket.readable.getReader();
           try {
@@ -65,13 +77,13 @@ function handleWispSession(ws) {
               const { done, value } = await reader.read();
               if (done) break;
               const frame = new Uint8Array(5 + value.byteLength);
-              frame[0] = 0x02; // DATA packet
+              frame[0] = 0x02; // DATA
               new DataView(frame.buffer).setUint32(1, streamId, true);
               frame.set(value, 5);
               ws.send(frame);
             }
           } catch (_) {
-            // Stream closed or reset
+            // Stream ended
           } finally {
             streams.delete(streamId);
             sendClose(ws, streamId, 0x02);
@@ -82,12 +94,17 @@ function handleWispSession(ws) {
       }
     }
 
-    // 0x02: DATA (forward bytes to open TCP stream)
+    // 0x02: DATA
     else if (packetType === 0x02) {
       const entry = streams.get(streamId);
       if (entry) {
         try {
           await entry.writer.write(payload);
+          entry.unacked++;
+          if (entry.unacked >= 32) {
+            entry.unacked = 0;
+            sendContinue(ws, streamId, 127);
+          }
         } catch (_) {
           streams.delete(streamId);
           sendClose(ws, streamId, 0x03);
@@ -95,7 +112,7 @@ function handleWispSession(ws) {
       }
     }
 
-    // 0x04: CLOSE (client closed stream)
+    // 0x04: CLOSE
     else if (packetType === 0x04) {
       const entry = streams.get(streamId);
       if (entry) {
@@ -115,13 +132,4 @@ function handleWispSession(ws) {
     }
     streams.clear();
   });
-}
-
-function sendClose(ws, streamId, reason) {
-  if (ws.readyState !== 1) return;
-  const packet = new Uint8Array(6);
-  packet[0] = 0x04;
-  new DataView(packet.buffer).setUint32(1, streamId, true);
-  packet[5] = reason;
-  ws.send(packet);
 }
