@@ -23,10 +23,10 @@ export default {
 function handleWispSession(ws) {
   const streams = new Map();
 
-  // Send initial CONTINUE packet (type 0x05, streamId 0, buffer remaining = 127)
+  // Send initial Wisp v1 CONTINUE packet (type 0x03, streamId 0, buffer remaining = 127)
   const initPacket = new Uint8Array(9);
   const initView = new DataView(initPacket.buffer);
-  initPacket[0] = 0x05;
+  initPacket[0] = 0x03;
   initView.setUint32(1, 0, true);
   initView.setUint32(5, 127, true);
   ws.send(initPacket);
