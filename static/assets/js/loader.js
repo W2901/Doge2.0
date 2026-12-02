@@ -67,7 +67,7 @@ document.getElementById('more').addEventListener('click', function() {
 function fetchDomains() {
 	return fetch('/data/b-list.json').then(response => response.json()).then(data => data.domains).catch(error => {
 		console.error('Error fetching domains:', error);
-		return []; // ADds a promise so scope can work
+		return [];
 	});
 }
 
@@ -81,18 +81,7 @@ searchBar.addEventListener("keydown", function(event) {
 		var inputUrl = searchBar.value.trim();
 		searchBar.blur();
 		fetchDomains().then(domains => {
-			const domainRegex = createDomainRegex(domains);
-			const searchValue = searchBar.value.trim();
-			if (vercelCheck !== 'true') {
-				if (domainRegex.test(searchValue)) {
-					scope = '/assignments/';
-				} else {
-					scope = '/service/';
-				}
-			} else {
-				scope = '/assignments/';
-				// serverless = no websocket support
-			}
+			scope = '/assignments/';
 			if (/^(https?|ftp):\/\/[^\s/$.?#].[^\s]*$/.test(inputUrl)) {
 				document.getElementById('siteurl').src = scope + Ultraviolet.codec.xor.encode(inputUrl);
 			} else {
@@ -101,6 +90,7 @@ searchBar.addEventListener("keydown", function(event) {
 		});
 	}
 });
+
 setTimeout(function() {
 	var searchBarValue = document.getElementById('searchBar').value;
 	if (searchBarValue.startsWith('https://')) {
@@ -109,7 +99,7 @@ setTimeout(function() {
 		// Blank URL, not saving
 	}
 }, 60000);
-// Save URL every 60 seconds
+
 function forward() {
 	frame.contentWindow.history.go(1);
 }
@@ -173,161 +163,4 @@ function exit() {
 
 function hideBar() {
   var elements = ["menu", "sideBar", "urlBar"];
-  elements.forEach(elementId => {
-    var element = document.getElementById(elementId);
-    if (element) {
-      element.style.display = 'none';
-      var allFrames = document.querySelectorAll('iframe');
-      allFrames.forEach(iframe => {
-        iframe.style.height = 'calc(100vh)';
-      });
-    }
-  });
-}
-
-function decode(url) {
-  if (url === 'about:blank' || url === 'welcome.html') {
-    return '';
-  }
-  else if (url === 'welcome.html' || url === 'https://' + location.hostname + '/welcome.html') {
-    return '';
-  }
-
-  var prefixes = ['/service/', '/assignments/'];
-  let decodedPart = null;
-
-  for (let prefix of prefixes) {
-    const uvIndex = url.indexOf(prefix);
-    if (uvIndex !== -1) {
-      const encodedPart = url.substring(uvIndex + prefix.length);
-      try {
-        decodedPart = Ultraviolet.codec.xor.decode(encodedPart);
-        break; // Exit the loop once we find a valid prefix
-      } catch (error) {
-        console.error('Error decoding the URL part:', error);
-        return null;
-      }
-    }
-  }
-  return decodedPart;
-}
-
-
-function updateSearch() {
-  var url = decode(document.getElementById('siteurl').src);
-  document.querySelector('.searchBar').value = url;
-}
-
-function startInterval() {
-  let intervalId;
-
-  function startLoop() {
-    intervalId = setInterval(() => {
-      searchBar.value = decode(document.getElementById("siteurl").contentWindow.location.href);
-    }, 1000);
-  }
-
-  function stopLoop() {
-    clearInterval(intervalId);
-  }
-  searchBar.addEventListener('focus', stopLoop);
-  searchBar.addEventListener('blur', startLoop);
-  startLoop();
-}
-
-function onFrameClick() {
-  if (document.getElementById('siteurl').contentWindow) {
-    document.getElementById('siteurl').contentWindow.addEventListener('click', frameClicked);
-    document.getElementById('siteurl').contentWindow.addEventListener('touchend', frameClicked);
-  }
-}
-
-function frameClicked() {
-  sideBar.style.display = 'none';
-  menu.style.display = 'none';
-}
-
-function home() {
-  location.href = '/';
-}
-
-function toggleFs() {
-  if (!document.fullscreenElement) {
-    document.getElementById('siteurl').requestFullscreen();
-    menu.style.display = 'none';
-  }
-}
-
-function handleOpen(url) {
-  const newWindow = window.open('about:blank', '_blank');
-  if (newWindow) {
-    newWindow.document.open();
-    newWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Genesis Quick Login</title>
-        <link rel="icon" href="https://www.genesisedu.com/wp-content/uploads/2020/10/favicon.jpg" />
-        <style>
-          body { margin: 0; height: 100vh; }
-          iframe { border: none; width: 100%; height: 100%; margin: 0; }
-        </style>
-      </head>
-      <body>
-        <iframe src="${'https://' + window.location.hostname + '/assignments/' + Ultraviolet.codec.xor.encode(url)}" sandbox="allow-same-origin allow-scripts allow-forms allow-pointer-lock allow-modals allow-orientation-lock" frameborder="0"></iframe>
-      </body>
-      </html>
-    `);
-    newWindow.document.close();
-  } else {
-    console.error('Failed to open Genesis Quick Login!');
-  }
-
-  return null;
-}
-
-function getWindow() {
-  let currentWindow = window;
-  while (currentWindow.parent && currentWindow !== currentWindow.parent) {
-    currentWindow = currentWindow.parent;
-    if (typeof currentWindow.handleOpen === 'function') {
-      return currentWindow;
-    }
-  } // Derpman -  I did this because on about:blank the intercepting doesn't work, so this searches for the correct window
-  return window;
-}
-
-function interceptFrame() {
-  if (frame.contentWindow) {
-    frame.contentWindow.open = function(url, target) {
-      handleOpen(url);
-      return null;
-    };
-
-    frame.contentWindow.document.addEventListener('click', event => {
-      const target = event.target;
-      if (target.tagName === 'A') {
-        const targetAttr = target.getAttribute('target');
-        if (targetAttr === '_top' || targetAttr === '_blank') {
-          event.preventDefault();
-          const href = target.getAttribute('href');
-          if (href) {
-            const correctWindow = getWindow();
-            correctWindow.handleOpen(href);
-          }
-        }
-      }
-    });
-
-    frame.contentWindow.addEventListener('submit', event => {
-      event.preventDefault();
-    });
-  }
-}
-
-frame.addEventListener('load', interceptFrame);
-
-document.addEventListener('DOMContentLoaded', function() {
-  onFrameClick();
-  setInterval(onFrameClick, 1000);
-});
+  elements.
