@@ -8,7 +8,7 @@
     "node": ">=16.0.0"
   },
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
     "build": "mkdir -p static/uv static/baremux static/epoxy static/wk && cp -r node_modules/@titaniumnetwork-dev/ultraviolet/dist/* static/uv/ && cp -r node_modules/@mercuryworkshop/bare-mux/dist/* static/baremux/ && cp -r node_modules/@mercuryworkshop/epoxy-transport/dist/* static/epoxy/ && cp node_modules/@titaniumnetwork-dev/ultraviolet/dist/uv.handler.js static/wk/wk1.js && cp node_modules/@titaniumnetwork-dev/ultraviolet/dist/uv.bundle.js static/wk/wk2.js && cp node_modules/@titaniumnetwork-dev/ultraviolet/dist/uv.sw.js static/wk/wk4.js",
     "deploy": "wrangler deploy"
   },
